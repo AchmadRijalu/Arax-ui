@@ -100,19 +100,23 @@ public final class AraxBottomSheetAnimator: NSObject, UIViewControllerAnimatedTr
     
     public func animateTransition(using transitionContext: UIViewControllerContextTransitioning) {
         let container = transitionContext.containerView
-        
-        guard let toView = transitionContext.view(forKey: .to),
-              let fromView = transitionContext.view(forKey: .from) else {
-            return
-        }
-        
+
+        // A `.custom` presentation keeps the presenting view in place, so UIKit
+        // returns nil for `view(forKey: .from)` while presenting and for
+        // `view(forKey: .to)` while dismissing. Only the sheet's own view moves;
+        // fall back to its view controller's view and always complete.
         if isPresenting {
+            guard let presented = transitionContext.viewController(forKey: .to),
+                  let toView = transitionContext.view(forKey: .to) ?? presented.view else {
+                transitionContext.completeTransition(false)
+                return
+            }
             container.addSubview(toView)
-            
-            let finalFrame = transitionContext.finalFrame(for: transitionContext.viewController(forKey: .to)!)
+
+            let finalFrame = transitionContext.finalFrame(for: presented)
             toView.frame = finalFrame
             toView.frame.origin.y = container.bounds.height
-            
+
             UIView.animate(
                 withDuration: 0.6,
                 delay: 0,
@@ -122,22 +126,29 @@ public final class AraxBottomSheetAnimator: NSObject, UIViewControllerAnimatedTr
                 animations: {
                     toView.frame = finalFrame
                 },
-                completion: { finished in
-                    transitionContext.completeTransition(finished)
+                completion: { _ in
+                    transitionContext.completeTransition(!transitionContext.transitionWasCancelled)
                 }
             )
-            
         } else {
+            guard let dismissed = transitionContext.viewController(forKey: .from),
+                  let fromView = transitionContext.view(forKey: .from) ?? dismissed.view else {
+                transitionContext.completeTransition(false)
+                return
+            }
             let finalY = container.bounds.height
-            
+
             UIView.animate(
                 withDuration: 0.35,
                 animations: {
                     fromView.frame.origin.y = finalY
                 },
-                completion: { finished in
-                    fromView.removeFromSuperview()
-                    transitionContext.completeTransition(finished)
+                completion: { _ in
+                    let didComplete = !transitionContext.transitionWasCancelled
+                    if didComplete {
+                        fromView.removeFromSuperview()
+                    }
+                    transitionContext.completeTransition(didComplete)
                 }
             )
         }
